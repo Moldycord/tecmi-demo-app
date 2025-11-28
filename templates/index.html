@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AWS Data Processor - S3 a RDS y Gráficos</title>
+    <!-- Incluir Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f7f9;
+        }
+        .plot-container {
+            border: 1px solid #e2e8f0;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            background-color: white;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            /* Asegurar que el contenedor tenga posición relativa */
+            position: relative;
+        }
+    </style>
+    <!-- Incluir Plotly.js -->
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+</head>
+<body class="p-4 sm:p-8">
+    <div class="max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-xl shadow-2xl">
+        <header class="mb-8">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2 border-b pb-2">
+                Laboratorio AWS: S3 ➡️ RDS ➡️ Gráficos
+            </h1>
+            <p class="text-gray-600">
+                Herramienta para demostrar el flujo de datos desde un bucket S3 a una base de datos RDS, y visualización de resultados.
+            </p>
+        </header>
+
+        <!-- Formulario y Configuración -->
+        <section class="mb-10 p-6 bg-blue-50 border-l-4 border-blue-500 rounded-lg shadow-inner">
+            <h2 class="text-xl font-semibold text-blue-800 mb-4">Configuración y Proceso</h2>
+            
+            <p class="mb-3 text-sm text-gray-700">
+                **Fuente de Datos (S3):** Bucket `{{ s3_bucket }}` / Archivo `{{ s3_key }}`
+            </p>
+
+            <form method="POST" action="/" class="flex items-center space-x-4">
+                <button type="submit" 
+                        class="px-6 py-3 bg-indigo-600 text-white font-medium rounded-lg 
+                                shadow-md hover:bg-indigo-700 transition duration-300 
+                                transform hover:scale-[1.01] focus:outline-none focus:ring-4 focus:ring-indigo-500 focus:ring-opacity-50">
+                    Iniciar Proceso S3 a RDS
+                </button>
+                <p class="text-sm text-gray-500">
+                    (Descarga CSV, Limpia, Inserta en RDS)
+                </p>
+            </form>
+        </section>
+
+        <!-- Mensajes de Estado -->
+        {% if message %}
+        <div id="status-message" class="mb-8 p-4 rounded-lg 
+            {% if 'Éxito' in message %} bg-green-100 text-green-800 border border-green-400
+            {% elif 'Advertencia' in message %} bg-yellow-100 text-yellow-800 border border-yellow-400
+            {% else %} bg-red-100 text-red-800 border border-red-400
+            {% endif %} font-medium">
+            {{ message }}
+            {% if data_count > 0 %}
+                <span class="ml-2 font-bold">({{ data_count }} registros cargados/procesados)</span>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Sección de Gráficos -->
+        <section>
+            <h2 class="text-2xl font-bold text-gray-800 mb-6">Visualización de Datos (RDS)</h2>
+            
+            {% if graphs and graphs.get('error') %}
+                <p class="text-red-500 p-4 border border-red-300 bg-red-50 rounded-lg">{{ graphs.error }}</p>
+            {% elif graphs %}
+                <div class="space-y-8">
+                    <!-- Contenedor para el Gráfico 1 (Scatter Plot) -->
+                    <div class="plot-container">
+                        <!-- Usamos w-full y una altura fija explícita en estilo -->
+                        <div id="graph1" style="width: 100%; height: 500px;"></div>
+                    </div>
+                    
+                    <!-- Contenedor para el Gráfico 2 (Bar Chart) -->
+                    <div class="plot-container">
+                        <div id="graph2" style="width: 100%; height: 500px;"></div>
+                    </div>
+                </div>
+
+                <script>
+                    // Verificar si Plotly cargó correctamente
+                    if (typeof Plotly === 'undefined') {
+                        document.querySelector('.space-y-8').innerHTML = 
+                            '<p class="text-red-600 font-bold p-4 bg-red-100 border border-red-400">Error: La librería Plotly no se cargó. Verifique su conexión a internet.</p>';
+                    } else {
+                        // Esperamos un momento para asegurar que el DOM esté pintado
+                        setTimeout(function() {
+                            try {
+                                var config = {responsive: true, displayModeBar: true};
+
+                                // --- GRÁFICO 1 ---
+                                var graph1Data = {{ graphs.scatter_plot | safe }};
+                                // Forzar el layout para que use el tamaño del contenedor
+                                graph1Data.layout = graph1Data.layout || {};
+                                graph1Data.layout.autosize = true;
+                                graph1Data.layout.width = null; // Dejar que sea automático
+                                graph1Data.layout.height = null; // Dejar que sea automático
+                                
+                                Plotly.newPlot('graph1', graph1Data.data, graph1Data.layout, config)
+                                    .then(function() { console.log('Gráfico 1 renderizado.'); });
+
+                                // --- GRÁFICO 2 ---
+                                var graph2Data = {{ graphs.bar_chart | safe }};
+                                graph2Data.layout = graph2Data.layout || {};
+                                graph2Data.layout.autosize = true;
+                                graph2Data.layout.width = null;
+                                graph2Data.layout.height = null;
+
+                                Plotly.newPlot('graph2', graph2Data.data, graph2Data.layout, config)
+                                    .then(function() { console.log('Gráfico 2 renderizado.'); });
+
+                                // Manejador de redimensionamiento manual
+                                window.addEventListener('resize', function() {
+                                    Plotly.Plots.resize('graph1');
+                                    Plotly.Plots.resize('graph2');
+                                });
+
+                            } catch (e) {
+                                console.error("Excepción al dibujar gráficos:", e);
+                                alert("Error dibujando gráficos: " + e.message);
+                            }
+                        }, 100); // 100ms de retraso
+                    }
+                </script>
+            {% else %}
+                <div class="p-6 bg-yellow-100 border border-yellow-300 rounded-lg text-yellow-800">
+                    <p>Esperando datos para visualización. Presione "Iniciar Proceso S3 a RDS" para cargar los datos del CSV y ver los gráficos.</p>
+                </div>
+            {% endif %}
+        </section>
+    </div>
+</body>
+</html>

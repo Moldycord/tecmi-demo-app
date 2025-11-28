@@ -1,0 +1,8 @@
+Flask
+pandas
+sqlalchemy
+python-dotenv
+boto3
+plotly
+gunicorn # Servidor WSGI para producción en EC2 (mejor que el servidor de desarrollo de Flask)
+pymysql # Conector para MySQL
